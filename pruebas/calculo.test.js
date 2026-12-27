@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { armarGrupos, resolverCircuito, formatear } = require('../calculo.js');
+const { armarGrupos, moverResistor, tipoDeGrupos, resolverCircuito, formatear } = require('../calculo.js');
 const R = (...v) => v.map(([ohmios, grupo], i) => ({ nombre: `R${i + 1}`, ohmios, grupo }));
 const cerca = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 
@@ -28,4 +28,17 @@ test('formatea con prefijos', () => {
   assert.equal(formatear(0.0025, 'A'), '2.5 mA');
   assert.equal(formatear(4700, 'Ω'), '4.7 kΩ');
   assert.equal(formatear(1, 'V'), '1 V');
+});
+test('arrastrar a otro grupo lo pone en paralelo', () => {
+  const g = moverResistor([[0], [1], [2]], 0, { tipo: 'paralelo', grupo: 2 });
+  assert.deepEqual(g, [[1], [2, 0]]); assert.equal(tipoDeGrupos(g), 'mixto');
+  assert.equal(tipoDeGrupos(moverResistor([[0], [1]], 0, { tipo: 'paralelo', grupo: 1 })), 'paralelo');
+});
+test('arrastrar al cable lo pone en serie', () => {
+  assert.deepEqual(moverResistor([[0, 1, 2]], 1, { tipo: 'serie', posicion: 1 }), [[0, 2], [1]]);
+  assert.deepEqual(moverResistor([[0], [1], [2]], 2, { tipo: 'serie', posicion: 0 }), [[2], [0], [1]]);
+  assert.deepEqual(moverResistor([[0], [1]], 0, { tipo: 'serie', posicion: 1 }), [[0], [1]]);
+});
+test('la serie respeta el orden arrastrado', () => {
+  assert.deepEqual(armarGrupos('serie', R([1, 2], [2, 1])).map(g => g[0].nombre), ['R2', 'R1']);
 });

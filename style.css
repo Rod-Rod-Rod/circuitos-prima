@@ -50,6 +50,18 @@ th:first-child { text-align: left; }
 .ecuacion sub, .ecuacion sup { font-size: 65%; line-height: 0; }
 .oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #diagrama { min-height: 220px; }
-#diagrama svg { display: block; margin: auto; }
+#diagrama svg { display: block; margin: auto; user-select: none; -webkit-user-select: none; }
+#ayudaDiagrama { margin: 0 0 12px; }
+.pieza { cursor: grab; }
+.pieza, .pieza * { touch-action: none; }
+.pieza:hover > path { stroke: #000080; }
+.arrastrando, .arrastrando .pieza { cursor: grabbing; }
+.origen { opacity: .25; }
+.copia { pointer-events: none; }
+.copia > path { stroke: #000080; stroke-width: 3.5; }
+.zonas rect { fill: #e4f1f1; stroke: #008080; stroke-width: 2; stroke-dasharray: 6 5; }
+.zonas .paralelo { fill: #ecebfb; stroke: #000080; }
+.zonas .elegida { fill: #8fd0d0; stroke-dasharray: none; }
+.zonas .paralelo.elegida { fill: #bdbdf2; }
 footer { padding: 0 16px 24px; text-align: center; color: #fff; }
 @media (max-width: 820px) { main { grid-template-columns: minmax(0, 1fr); } }
