@@ -72,14 +72,60 @@ function mostrar(r, grupos) {
   $('filas').innerHTML = r.resistores.map(x => `<tr><th scope="row">${x.nombre}</th><td>${formatear(x.ohmios, 'Ω')}</td>
     <td>${formatear(x.voltaje, 'V')}</td><td>${formatear(x.corriente, 'A')}</td><td>${formatear(x.potencia, 'W')}</td></tr>`).join('');
 
-  const pasos = grupos.map((g, i) => ({ g, eq: r.equivalentes[i] })).filter(({ g }) => g.length > 1)
-    .map(({ g, eq }) => `${g.map(x => x.nombre).join(' ∥ ')}: 1 / (${g.map(x => `1/${x.ohmios}`).join(' + ')}) = ${formatear(eq, 'Ω')}`);
-  if (grupos.length > 1) pasos.push(`Req = ${r.equivalentes.map(e => formatear(e, 'Ω')).join(' + ')} = ${formatear(r.req, 'Ω')}`);
-  pasos.push(`I = V / Req = ${formatear(r.voltaje, 'V')} / ${formatear(r.req, 'Ω')} = ${formatear(r.corriente, 'A')}`);
-  pasos.push(`P = V × I = ${formatear(r.potencia, 'W')}`);
-  $('pasos').innerHTML = pasos.map(p => `<li>${p}</li>`).join('');
-
+  $('pasos').innerHTML = procedimiento(r, grupos);
   dibujar(r, grupos);
+}
+
+const frac = (arriba, abajo) => `<span class="frac"><span>${arriba}</span><span class="oculto"> / </span><span>${abajo}</span></span>`;
+const sub = (letra, indice) => `${letra}<sub>${indice}</sub>`;
+const suma = lista => lista.map(x => `<span class="termino">${x}</span>`).join(' + ');
+
+// 0.0000008 -> 8 × 10^-7
+function decimal(x) {
+  const [base, exp] = x.toExponential(3).split('e');
+  return exp >= -4 && exp < 6 ? String(Number(x.toPrecision(4))) : `${Number(base)} × 10<sup>${Number(exp)}</sup>`;
+}
+
+// Cada paso es [izquierda, derecha]; entre uno y otro va una flecha.
+function bloque(titulo, pasos) {
+  return `<section class="bloque"><h3>${titulo}</h3><div class="ecuacion">${pasos.map(([izq, der], i) =>
+    `${i ? '<span class="flecha" aria-hidden="true">↓</span>' : ''}<span class="izq">${izq}</span><span class="igual">=</span><span class="der">${der}</span>`).join('')}</div></section>`;
+}
+
+function procedimiento(r, grupos) {
+  const nombre = x => sub('R', x.nombre.slice(1));
+  const req = sub('R', 'eq');
+  const bloques = [];
+  const paralelo = (titulo, simbolo, g, eq) => {
+    const inverso = frac(1, simbolo), total = g.reduce((s, x) => s + 1 / x.ohmios, 0);
+    bloques.push(bloque(titulo, [
+      [inverso, suma(g.map(x => frac(1, nombre(x))))],
+      [inverso, suma(g.map(x => frac(1, x.ohmios)))],
+      [inverso, decimal(total)],
+      [simbolo, frac(1, decimal(total))],
+      [simbolo, formatear(eq, 'Ω')],
+    ]));
+  };
+
+  if (grupos.length === 1 && grupos[0].length > 1) {
+    paralelo('Resistencia equivalente', req, grupos[0], r.req);
+  } else {
+    const simbolos = grupos.map((g, i) => {
+      if (g.length === 1) return nombre(g[0]);
+      const simbolo = sub('R', `g${g[0].grupo}`);
+      paralelo(`Grupo ${g[0].grupo}, en paralelo`, simbolo, g, r.equivalentes[i]);
+      return simbolo;
+    });
+    const pasos = [[req, suma(simbolos)]];
+    if (grupos.length > 1) pasos.push([req, suma(r.equivalentes.map(e => formatear(e, 'Ω')))]);
+    pasos.push([req, formatear(r.req, 'Ω')]);
+    bloques.push(bloque('Resistencia equivalente', pasos));
+  }
+
+  const [v, ohmios, i] = [formatear(r.voltaje, 'V'), formatear(r.req, 'Ω'), formatear(r.corriente, 'A')];
+  bloques.push(bloque('Corriente total', [['I', frac('V', req)], ['I', frac(v, ohmios)], ['I', i]]));
+  bloques.push(bloque('Potencia total', [['P', 'V × I'], ['P', `${v} × ${i}`], ['P', formatear(r.potencia, 'W')]]));
+  return bloques.join('');
 }
 
 // Un solo grupo con varios resistores es un paralelo puro: se dibuja como escalera.
