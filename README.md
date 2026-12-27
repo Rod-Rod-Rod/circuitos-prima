@@ -1,5 +1,8 @@
-# PROYECTOFISICAII
+# Circuitos Prima
 
-Simulador interactivo de circuitos resistivos en **serie y paralelo** desarrollado con **HTML, CSS y JavaScript**.  
-Permite agregar resistores, definir su valor y la fuente de voltaje, calcular resistencia equivalente, corriente, voltaje y potencia, y visualizar el circuito de forma gráfica simple.  
-Ideal para estudiantes de electricidad y electrónica que quieran practicar y analizar circuitos sin necesidad de software especializado.
+Simulador web de circuitos resistivos en serie y paralelo.
+
+- **Materia:** Física II, 2025
+- **Original:** https://github.com/RodrigoYalibat/PROYECTOFISICAII
+
+Esta es la versión mejorada del proyecto original.
