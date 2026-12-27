@@ -1,207 +1,144 @@
-const canvas = document.getElementById('canvasCircuito');
-const ctx = canvas.getContext('2d');
-const resistoresContainer = document.getElementById('resistoresContainer');
-const agregarBtn = document.getElementById('agregarResistorBtn');
-const reiniciarBtn = document.getElementById('reiniciarBtn');
-const form = document.getElementById('formCircuito');
-const descargarBtn = document.getElementById('descargarImagenBtn');
-let resistoresCount = 0;
-const maxRes = 10;
+const $ = id => document.getElementById(id);
+const MAXIMO = 10;
+const CLAVE = 'circuitos-prima';
+const EJEMPLOS = {
+  serie: { voltaje: 12, tipo: 'serie', resistores: [[100, 1], [220, 2], [330, 3]] },
+  paralelo: { voltaje: 9, tipo: 'paralelo', resistores: [[1000, 1], [2200, 1], [4700, 1]] },
+  mixto: { voltaje: 24, tipo: 'mixto', resistores: [[100, 1], [300, 2], [600, 2], [150, 3]] },
+};
 
-agregarBtn.addEventListener('click', agregarResistor);
-reiniciarBtn.addEventListener('click', reiniciarCircuito);
-form.addEventListener('submit', e => { e.preventDefault(); calcularYdibujar(); });
-descargarBtn.addEventListener('click', () => { const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = 'circuito.png'; a.click(); });
-
-function agregarResistor() {
-  if (resistoresCount >= maxRes) return;
-  resistoresCount++;
-  const div = document.createElement('div');
-  div.id = 'resDiv' + resistoresCount;
-  div.style.display = 'flex';
-  div.style.gap = '6px';
-  const label = document.createElement('label');
-  label.textContent = `R${resistoresCount}:`;
-  const input = document.createElement('input');
-  input.type = 'number';
-  input.step = '0.01';
-  input.id = 'resistor' + resistoresCount;
-  input.className = 'resistencia';
-  input.style.width = '90px';
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.textContent = '❌';
-  btn.addEventListener('click', () => { div.remove(); reindexar(); agregarBtn.style.display = ''; });
-  div.appendChild(label);
-  div.appendChild(input);
-  div.appendChild(btn);
-  resistoresContainer.appendChild(div);
-  if (resistoresCount >= maxRes) agregarBtn.style.display = 'none';
+function agregarFila(ohmios = '', grupo = $('resistores').children.length + 1) {
+  if ($('resistores').children.length >= MAXIMO) return;
+  const fila = document.createElement('div');
+  fila.className = 'resistor';
+  fila.innerHTML = `
+    <label><span class="nombre"></span> <input class="ohmios" type="number" min="0" step="any" inputmode="decimal"> Ω</label>
+    <label class="grupo">Grupo <input type="number" min="1" max="${MAXIMO}" step="1"></label>
+    <button type="button" class="quitar">Quitar</button>`;
+  fila.querySelector('.ohmios').value = ohmios;
+  fila.querySelector('.grupo input').value = grupo;
+  fila.querySelector('.quitar').onclick = () => { fila.remove(); actualizar(); };
+  $('resistores').append(fila);
 }
 
-function reindexar() {
-  const grupos = Array.from(resistoresContainer.children);
-  resistoresCount = grupos.length;
-  grupos.forEach((g, i) => {
-    const lbl = g.querySelector('label');
-    lbl.textContent = `R${i + 1}:`;
-    const inp = g.querySelector('input');
-    inp.id = 'resistor' + (i + 1);
+function leer() {
+  return {
+    voltaje: $('voltaje').value,
+    tipo: $('tipo').value,
+    resistores: [...$('resistores').children].map(f => [f.querySelector('.ohmios').value, f.querySelector('.grupo input').value]),
+  };
+}
+
+function cargar(datos) {
+  $('voltaje').value = datos.voltaje;
+  $('tipo').value = datos.tipo;
+  $('resistores').innerHTML = '';
+  datos.resistores.forEach(([o, g]) => agregarFila(o, g));
+  actualizar();
+}
+
+function actualizar() {
+  const datos = leer();
+  localStorage.setItem(CLAVE, JSON.stringify(datos));
+  $('formulario').classList.toggle('mixto', datos.tipo === 'mixto');
+  $('ayudaMixto').hidden = datos.tipo !== 'mixto';
+  $('agregar').disabled = datos.resistores.length >= MAXIMO;
+  [...$('resistores').children].forEach((f, i) => {
+    f.querySelector('.nombre').textContent = `R${i + 1}`;
+    f.querySelector('.quitar').setAttribute('aria-label', `Quitar R${i + 1}`);
   });
-}
 
-function reiniciarCircuito() {
-  resistoresContainer.innerHTML = '';
-  resistoresCount = 0;
-  document.getElementById('voltaje').value = '';
-  document.getElementById('tipo').value = 'serie';
-  document.getElementById('resultados').innerHTML = '';
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  agregarBtn.style.display = '';
-}
-
-function calcularYdibujar() {
-  const voltStr = document.getElementById('voltaje').value;
-  const voltaje = parseFloat(voltStr);
-  const tipo = document.getElementById('tipo').value;
-  if (isNaN(voltaje)) { alert('Ingrese un voltaje válido.'); return; }
-  const vals = [];
-  for (let i = 1; i <= resistoresCount; i++) {
-    const el = document.getElementById('resistor' + i);
-    if (!el) continue;
-    const v = parseFloat(el.value);
-    if (!isNaN(v) && v > 0) vals.push(v);
-  }
-  if (vals.length === 0) { alert('Ingrese al menos un resistor válido.'); return; }
-  let resultados = [], req = 0, itotal = 0;
-  if (tipo === 'serie') {
-    req = vals.reduce((a, b) => a + b, 0);
-    itotal = voltaje / req;
-    resultados = vals.map(r => ({ R: r, I: itotal, V: itotal * r }));
-  } else {
-    const sumaRec = vals.reduce((a, b) => a + 1 / b, 0);
-    req = 1 / sumaRec;
-    itotal = voltaje / req;
-    resultados = vals.map(r => ({ R: r, I: voltaje / r, V: voltaje }));
-  }
-  mostrarResultados(resultados, req, itotal);
-  dibujarCircuito(resultados, tipo, voltaje);
-}
-
-function mostrarResultados(resultados, req, itotal) {
-  let html = `<h3>Resultados</h3><table><tr><th>Resistor (Ω)</th><th>Corriente (A)</th><th>Voltaje (V)</th></tr>`;
-  resultados.forEach((r, i) => { html += `<tr><td>R${i + 1} = ${r.R}</td><td>${r.I.toFixed(2)}</td><td>${r.V.toFixed(2)}</td></tr>`; });
-  html += `</table><p>Req: ${req.toFixed(2)} Ω</p><p>Itotal: ${itotal.toFixed(2)} A</p>`;
-  document.getElementById('resultados').innerHTML = html;
-}
-
-function drawZigzagHoriz(x, y, length, amp, peaks) {
-  const seg = length / (peaks * 2);
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  for (let i = 0; i < peaks * 2; i++) {
-    const nx = x + seg * (i + 1);
-    const ny = (i % 2 === 0) ? y - amp : y + amp;
-    ctx.lineTo(nx, ny);
-  }
-  ctx.stroke();
-}
-
-function drawZigzagVert(x, y, length, amp, peaks) {
-  const seg = length / (peaks * 2);
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  for (let i = 0; i < peaks * 2; i++) {
-    const ny = y + seg * (i + 1);
-    const nx = (i % 2 === 0) ? x + amp : x - amp;
-    ctx.lineTo(nx, ny);
-  }
-  ctx.stroke();
-}
-
-function dibujarCircuito(resultados, tipo, voltaje) {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'black';
-  ctx.fillStyle = 'black';
-  ctx.font = '14px Arial';
-  ctx.textAlign = 'center';
-
-  const centerY = canvas.height / 2;
-  const batX = 30;
-  const longH = 50;
-  const shortH = 18;
-  const gap = 12;
-
-  ctx.beginPath();
-  ctx.moveTo(batX, centerY - longH / 2);
-  ctx.lineTo(batX, centerY + longH / 2);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(batX + gap, centerY - shortH / 2);
-  ctx.lineTo(batX + gap, centerY + shortH / 2);
-  ctx.stroke();
-
-  ctx.fillText(`${voltaje} V`, batX + gap + 36, centerY - longH / 2 - 6);
-
-  const amp = 18;
-  const peaks = 6;
-
-  if (tipo === 'serie') {
-    const startX = batX + 80;
-    const yLine = centerY;
-    const total = resultados.length;
-    const margenFinal = 100;
-    const espacioDisponible = canvas.width - startX - margenFinal;
-    const espacioEntre = Math.max(10, 30 - total);
-    const sizeRes = Math.max(40, (espacioDisponible - (espacioEntre * (total - 1))) / total);
-    let x = startX;
-
-    ctx.beginPath();
-    ctx.moveTo(batX + gap + 20, yLine);
-    ctx.lineTo(startX, yLine);
-    ctx.stroke();
-
-    for (let i = 0; i < total; i++) {
-      drawZigzagHoriz(x, yLine, sizeRes, amp, peaks);
-      ctx.fillText(`R${i + 1}`, x + sizeRes / 2, yLine - 40);
-      ctx.fillText(`${resultados[i].R} Ω`, x + sizeRes / 2, yLine - 22);
-      const nextX = x + sizeRes + espacioEntre;
-      ctx.beginPath();
-      ctx.moveTo(x + sizeRes, yLine);
-      ctx.lineTo(nextX, yLine);
-      ctx.stroke();
-      x = nextX;
-    }
-
-    ctx.beginPath();
-    ctx.moveTo(x, yLine);
-    ctx.lineTo(x, yLine + 90);
-    ctx.lineTo(batX + gap + 20, yLine + 90);
-    ctx.lineTo(batX + gap + 20, yLine);
-    ctx.stroke();
-  } else {
-    const leftX = batX + 80;
-    const rightX = canvas.width - 80;
-    const topY = centerY - 150;
-    const bottomY = centerY + 150;
-    const sizeRes = 120;
-    ctx.beginPath(); ctx.moveTo(batX + gap + 20, centerY); ctx.lineTo(leftX, centerY); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(leftX, topY); ctx.lineTo(rightX, topY); ctx.lineTo(rightX, bottomY); ctx.lineTo(leftX, bottomY); ctx.stroke();
-    const n = resultados.length;
-    const innerWidth = rightX - leftX - 120;
-    const stepX = (n === 1) ? innerWidth / 2 : innerWidth / (n - 1);
-    const startX = leftX + 60;
-    for (let i = 0; i < n; i++) {
-      const x = startX + i * stepX;
-      const zigStartY = topY + 10;
-      ctx.beginPath(); ctx.moveTo(x, topY); ctx.lineTo(x, zigStartY); ctx.stroke();
-      drawZigzagVert(x, zigStartY, sizeRes, amp, peaks);
-      ctx.beginPath(); ctx.moveTo(x, zigStartY + sizeRes); ctx.lineTo(x, bottomY); ctx.stroke();
-      ctx.fillText(`R${i + 1}`, x, bottomY + 18);
-      ctx.fillText(`${resultados[i].R} Ω`, x, bottomY + 36);
-    }
-    ctx.beginPath(); ctx.moveTo(rightX, centerY); ctx.lineTo(batX + gap + 20, centerY); ctx.stroke();
+  try {
+    const lista = datos.resistores.map(([o, g], i) => ({ nombre: `R${i + 1}`, ohmios: parseFloat(o), grupo: parseInt(g) || 1 }));
+    const grupos = armarGrupos(datos.tipo, lista);
+    const r = resolverCircuito(parseFloat(datos.voltaje), grupos);
+    $('error').textContent = '';
+    mostrar(r, grupos);
+  } catch (e) {
+    $('error').textContent = e.message;
+    ['totales', 'filas', 'pasos', 'diagrama'].forEach(id => { $(id).innerHTML = ''; });
+    $('descargar').disabled = true;
   }
 }
+
+function mostrar(r, grupos) {
+  $('descargar').disabled = false;
+  $('totales').innerHTML = [
+    ['Resistencia equivalente', formatear(r.req, 'Ω')],
+    ['Corriente total', formatear(r.corriente, 'A')],
+    ['Potencia total', formatear(r.potencia, 'W')],
+  ].map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join('');
+
+  $('filas').innerHTML = r.resistores.map(x => `<tr><th scope="row">${x.nombre}</th><td>${formatear(x.ohmios, 'Ω')}</td>
+    <td>${formatear(x.voltaje, 'V')}</td><td>${formatear(x.corriente, 'A')}</td><td>${formatear(x.potencia, 'W')}</td></tr>`).join('');
+
+  const pasos = grupos.map((g, i) => ({ g, eq: r.equivalentes[i] })).filter(({ g }) => g.length > 1)
+    .map(({ g, eq }) => `${g.map(x => x.nombre).join(' ∥ ')}: 1 / (${g.map(x => `1/${x.ohmios}`).join(' + ')}) = ${formatear(eq, 'Ω')}`);
+  if (grupos.length > 1) pasos.push(`Req = ${r.equivalentes.map(e => formatear(e, 'Ω')).join(' + ')} = ${formatear(r.req, 'Ω')}`);
+  pasos.push(`I = V / Req = ${formatear(r.voltaje, 'V')} / ${formatear(r.req, 'Ω')} = ${formatear(r.corriente, 'A')}`);
+  pasos.push(`P = V × I = ${formatear(r.potencia, 'W')}`);
+  $('pasos').innerHTML = pasos.map(p => `<li>${p}</li>`).join('');
+
+  dibujar(r, grupos);
+}
+
+function dibujar(r, grupos) {
+  const COL = 170, FILA = 74, X0 = 130, Y0 = 60;
+  const alto = Y0 + Math.max(2, ...grupos.map(g => g.length)) * FILA + 30;
+  const ancho = X0 + grupos.length * COL + 60;
+  const xBat = 60, yBat = (Y0 + alto - 30) / 2;
+  const abajo = alto - 30;
+  let cables = `M${xBat} ${yBat - 8} V${Y0} H${X0}`;
+  let textos = '';
+
+  grupos.forEach((g, i) => {
+    const izq = X0 + i * COL, der = izq + COL;
+    const nodoI = izq + 20, nodoD = der - 20;
+    cables += `M${izq} ${Y0} H${nodoI} M${nodoD} ${Y0} H${der}`;
+    if (g.length > 1) cables += `M${nodoI} ${Y0} v${(g.length - 1) * FILA} M${nodoD} ${Y0} v${(g.length - 1) * FILA}`;
+    g.forEach((x, k) => {
+      const y = Y0 + k * FILA, ini = izq + 45, paso = 80 / 12;
+      cables += `M${nodoI} ${y} H${ini} l${paso} -11` + ` l${paso * 2} 22 l${paso * 2} -22`.repeat(2) + ` l${paso * 2} 22 l${paso} -11 H${nodoD}`;
+      textos += `<text x="${izq + COL / 2}" y="${y - 20}">${x.nombre} · ${formatear(x.ohmios, 'Ω')}</text>`;
+    });
+  });
+  const fin = X0 + grupos.length * COL;
+  cables += `M${fin} ${Y0} H${fin + 25} V${abajo} H${xBat} V${yBat + 8}`;
+
+  $('diagrama').innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ancho} ${alto}" width="${ancho}" height="${alto}" role="img" aria-label="Diagrama del circuito">
+    <rect width="100%" height="100%" fill="#fff"/>
+    <path d="${cables}" fill="none" stroke="#000" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M${xBat - 22} ${yBat - 8} h44" stroke="#000080" stroke-width="3"/>
+    <path d="M${xBat - 11} ${yBat + 8} h22" stroke="#000080" stroke-width="6"/>
+    <g font-family="Courier New, monospace" font-size="15" text-anchor="middle" fill="#000">${textos}
+      <text x="${xBat - 34}" y="${yBat - 12}">+</text>
+      <text x="${xBat + 26}" y="${yBat + 5}" text-anchor="start">${formatear(r.voltaje, 'V')}</text>
+    </g></svg>`;
+}
+
+function descargar() {
+  const svg = $('diagrama').querySelector('svg');
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = svg.width.baseVal.value * 2;
+    c.height = svg.height.baseVal.value * 2;
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = 'circuito.png';
+    a.click();
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+}
+
+$('formulario').addEventListener('input', actualizar);
+$('formulario').addEventListener('submit', e => e.preventDefault());
+$('agregar').onclick = () => { agregarFila(); actualizar(); $('resistores').lastElementChild.querySelector('input').focus(); };
+$('reiniciar').onclick = () => cargar({ voltaje: '', tipo: 'serie', resistores: [['', 1]] });
+$('descargar').onclick = descargar;
+document.querySelectorAll('[data-ejemplo]').forEach(b => { b.onclick = () => cargar(EJEMPLOS[b.dataset.ejemplo]); });
+
+let guardado = null;
+try { guardado = JSON.parse(localStorage.getItem(CLAVE)); } catch { /* dato dañado: se usa el ejemplo */ }
+cargar(guardado?.resistores ? guardado : EJEMPLOS.mixto);
