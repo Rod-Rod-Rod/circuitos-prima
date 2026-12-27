@@ -82,38 +82,68 @@ function mostrar(r, grupos) {
   dibujar(r, grupos);
 }
 
+// Un solo grupo con varios resistores es un paralelo puro: se dibuja como escalera.
 function dibujar(r, grupos) {
-  const COL = 170, FILA = 74, X0 = 130, Y0 = 60;
-  const alto = Y0 + Math.max(2, ...grupos.map(g => g.length)) * FILA + 30;
-  const ancho = X0 + grupos.length * COL + 60;
-  const xBat = 60, yBat = (Y0 + alto - 30) / 2;
-  const abajo = alto - 30;
-  let cables = `M${xBat} ${yBat - 8} V${Y0} H${X0}`;
+  const d = grupos.length === 1 && grupos[0].length > 1 ? trazarParalelo(r) : trazarEnLinea(grupos);
+  const { xBat, yBat } = d;
+  $('diagrama').innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${d.ancho} ${d.alto}" width="${d.ancho}" height="${d.alto}" role="img" aria-label="Diagrama del circuito">
+    <rect width="100%" height="100%" fill="#fff"/>
+    <path d="${d.cables}" fill="none" stroke="#000" stroke-width="2.5" stroke-linejoin="round"/>
+    ${d.nodos.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5"/>`).join('')}
+    <path d="M${xBat - 22} ${yBat - 8} h44" stroke="#000080" stroke-width="3"/>
+    <path d="M${xBat - 11} ${yBat + 8} h22" stroke="#000080" stroke-width="6"/>
+    <g font-family="Courier New, monospace" font-size="15" fill="#000">${d.textos}
+      <text x="${xBat - 38}" y="${yBat - 12}">+</text>
+      <text x="${xBat - 28}" y="${yBat + 34}" text-anchor="end">${formatear(r.voltaje, 'V')}</text>
+    </g></svg>`;
+}
+
+// Cada resistor es una rama vertical entre la línea de arriba y la de abajo.
+function trazarParalelo(r) {
+  const COL = 160, X0 = 240, ARRIBA = 50, ABAJO = 290, xBat = 120, yBat = (ARRIBA + ABAJO) / 2;
+  const n = r.resistores.length, ultimo = X0 + (n - 1) * COL;
+  const nodos = [];
+  let cables = `M${xBat} ${yBat - 8} V${ARRIBA} H${ultimo} M${xBat} ${yBat + 8} V${ABAJO} H${ultimo}`;
+  let textos = `<text x="${xBat + 12}" y="${ARRIBA - 14}">I = ${formatear(r.corriente, 'A')} →</text>`;
+  r.resistores.forEach((x, i) => {
+    const cx = X0 + i * COL, ini = yBat - 40, paso = 80 / 12;
+    cables += `M${cx} ${ARRIBA} V${ini} l-11 ${paso}` + ` l22 ${paso * 2} l-22 ${paso * 2}`.repeat(2) + ` l22 ${paso * 2} l-11 ${paso} V${ABAJO}`;
+    if (i < n - 1) nodos.push([cx, ARRIBA], [cx, ABAJO]);
+    textos += `<text x="${cx + 22}" y="${yBat - 17}" font-weight="bold">${x.nombre}</text>
+      <text x="${cx + 22}" y="${yBat + 4}">${formatear(x.ohmios, 'Ω')}</text>
+      <text x="${cx + 22}" y="${yBat + 25}" fill="#000080">↓ ${formatear(x.corriente, 'A')}</text>`;
+  });
+  return { cables, textos, nodos, xBat, yBat, ancho: ultimo + 150, alto: ABAJO + 40 };
+}
+
+// Grupos uno tras otro; las ramas de cada grupo se reparten arriba y abajo del cable principal.
+function trazarEnLinea(grupos) {
+  const COL = 170, FILA = 74, X0 = 180, xBat = 120;
+  const filas = Math.max(...grupos.map(g => g.length));
+  const eje = 50 + (filas - 1) * FILA / 2;
+  const abajo = 50 + (filas - 1) * FILA + (filas > 1 ? 70 : 150);
+  const yBat = (eje + abajo) / 2;
+  const nodos = [];
+  let cables = `M${xBat} ${yBat - 8} V${eje} H${X0}`;
   let textos = '';
 
   grupos.forEach((g, i) => {
-    const izq = X0 + i * COL, der = izq + COL;
-    const nodoI = izq + 20, nodoD = der - 20;
-    cables += `M${izq} ${Y0} H${nodoI} M${nodoD} ${Y0} H${der}`;
-    if (g.length > 1) cables += `M${nodoI} ${Y0} v${(g.length - 1) * FILA} M${nodoD} ${Y0} v${(g.length - 1) * FILA}`;
+    const izq = X0 + i * COL, der = izq + COL, nodoI = izq + 20, nodoD = der - 20;
+    const primera = eje - (g.length - 1) * FILA / 2, ultima = eje + (g.length - 1) * FILA / 2;
+    cables += `M${izq} ${eje} H${nodoI} M${nodoD} ${eje} H${der}`;
+    if (g.length > 1) {
+      cables += `M${nodoI} ${primera} V${ultima} M${nodoD} ${primera} V${ultima}`;
+      nodos.push([nodoI, eje], [nodoD, eje]);
+    }
     g.forEach((x, k) => {
-      const y = Y0 + k * FILA, ini = izq + 45, paso = 80 / 12;
-      cables += `M${nodoI} ${y} H${ini} l${paso} -11` + ` l${paso * 2} 22 l${paso * 2} -22`.repeat(2) + ` l${paso * 2} 22 l${paso} -11 H${nodoD}`;
-      textos += `<text x="${izq + COL / 2}" y="${y - 20}">${x.nombre} · ${formatear(x.ohmios, 'Ω')}</text>`;
+      const y = primera + k * FILA, paso = 80 / 12;
+      cables += `M${nodoI} ${y} H${izq + 45} l${paso} -11` + ` l${paso * 2} 22 l${paso * 2} -22`.repeat(2) + ` l${paso * 2} 22 l${paso} -11 H${nodoD}`;
+      textos += `<text x="${izq + COL / 2}" y="${y - 20}" text-anchor="middle">${x.nombre} · ${formatear(x.ohmios, 'Ω')}</text>`;
     });
   });
   const fin = X0 + grupos.length * COL;
-  cables += `M${fin} ${Y0} H${fin + 25} V${abajo} H${xBat} V${yBat + 8}`;
-
-  $('diagrama').innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ancho} ${alto}" width="${ancho}" height="${alto}" role="img" aria-label="Diagrama del circuito">
-    <rect width="100%" height="100%" fill="#fff"/>
-    <path d="${cables}" fill="none" stroke="#000" stroke-width="2.5" stroke-linejoin="round"/>
-    <path d="M${xBat - 22} ${yBat - 8} h44" stroke="#000080" stroke-width="3"/>
-    <path d="M${xBat - 11} ${yBat + 8} h22" stroke="#000080" stroke-width="6"/>
-    <g font-family="Courier New, monospace" font-size="15" text-anchor="middle" fill="#000">${textos}
-      <text x="${xBat - 34}" y="${yBat - 12}">+</text>
-      <text x="${xBat + 26}" y="${yBat + 5}" text-anchor="start">${formatear(r.voltaje, 'V')}</text>
-    </g></svg>`;
+  cables += `M${fin} ${eje} H${fin + 25} V${abajo} H${xBat} V${yBat + 8}`;
+  return { cables, textos, nodos, xBat, yBat, ancho: fin + 60, alto: abajo + 30 };
 }
 
 function descargar() {
